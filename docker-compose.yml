@@ -1,0 +1,26 @@
+services:
+  agent:
+    build: .
+    # Gemini key and model come from the .env file in this folder.
+    # In Dokploy, set these under the project's Environment settings instead.
+    env_file:
+      - .env
+    environment:
+      # Tickets persist here, inside the named volume below.
+      TICKETS_FILE: /data/tickets.json
+    ports:
+      # host:container. Dokploy maps its domain to the container port (8000).
+      - "8000:8000"
+    volumes:
+      # Keep tickets.json across restarts and redeploys.
+      - tickets-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/tickets')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  tickets-data:

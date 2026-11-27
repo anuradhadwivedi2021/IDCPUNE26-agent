@@ -1,0 +1,10 @@
+# Secrets - never commit the real key
+.env
+
+# Local data written by the agent
+tickets.json
+
+# Python virtual environment
+.venv/
+__pycache__/
+*.pyc

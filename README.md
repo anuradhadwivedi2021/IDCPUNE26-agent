@@ -120,7 +120,7 @@ Test: create a ticket through the chat, click Resolve, and check that tickets.js
 
 
 ---
-Lets Deploy the code 
+Lets Deploy the code - If you have git push it otherwise zip it 
 ---
 ---
 

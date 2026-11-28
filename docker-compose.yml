@@ -8,9 +8,10 @@ services:
     environment:
       # Tickets persist here, inside the named volume below.
       TICKETS_FILE: /data/tickets.json
-    ports:
-      # host:container. Dokploy maps its domain to the container port (8000).
-      - "8000:8000"
+    expose:
+      # Only visible inside Docker's network. Dokploy's Domains tab (Traefik)
+      # routes your domain to this container port, so we don't take a host port.
+      - "8000"
     volumes:
       # Keep tickets.json across restarts and redeploys.
       - tickets-data:/data

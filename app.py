@@ -5,7 +5,10 @@ Same agent idea as the CLI (agent.py), but served over HTTP with a small web UI:
   - When Gemini wants to open a ticket, we send the draft back to the browser
     as a "proposal" instead of saving it straight away.
   - The user clicks "Create ticket" to confirm, and only then do we save it.
-  - The tickets panel always shows what is on disk.
+  - For harmless read-only tools (check_service_status) we just run them and
+    send Gemini's answer back.
+  - The tickets panel always shows what is on disk, and each open ticket has a
+    "Resolve" button (a status change only, tickets are never deleted).
 
 Keeping the human in the loop (the confirm click) is the whole point: an agent
 can take actions, but a person approves the real one.
@@ -20,11 +23,14 @@ from google.genai import types
 from pydantic import BaseModel
 
 from llm import generate
-from tools import create_ticket, list_tickets
+from tools import create_ticket, list_tickets, check_service_status, resolve_ticket
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 app = FastAPI(title="Build Your First AI Agent")
+
+# Read-only tools that run right away, no confirmation needed.
+SAFE_TOOLS = {"check_service_status": check_service_status}
 
 
 class Turn(BaseModel):
@@ -40,6 +46,7 @@ class TicketRequest(BaseModel):
     title: str
     description: str
     priority: str = "medium"
+    category: str = "other"
 
 
 def _to_contents(history: list[Turn]):
@@ -54,18 +61,38 @@ def _to_contents(history: list[Turn]):
 @app.post("/api/chat")
 def chat(req: ChatRequest):
     """One agent turn. Either a plain reply, or a ticket proposal to confirm."""
-    response = generate(_to_contents(req.history))
+    contents = _to_contents(req.history)
+    response = generate(contents)
 
     if response.function_calls:
-        args = dict(response.function_calls[0].args)
-        return {
-            "type": "proposal",
-            "proposal": {
-                "title": args.get("title", ""),
-                "description": args.get("description", ""),
-                "priority": args.get("priority", "medium"),
-            },
-        }
+        call = response.function_calls[0]
+        args = dict(call.args)
+
+        # create_ticket: never run it here, send a proposal for the user to approve.
+        if call.name == "create_ticket":
+            return {
+                "type": "proposal",
+                "proposal": {
+                    "title": args.get("title", ""),
+                    "description": args.get("description", ""),
+                    "priority": args.get("priority", "medium"),
+                    "category": args.get("category", "other"),
+                },
+            }
+
+        # Any other tool: run it, give the result back to Gemini, return its reply.
+        tool = SAFE_TOOLS.get(call.name)
+        result = tool(**args) if tool else {"error": f"Unknown tool: {call.name}"}
+        contents.append(response.candidates[0].content)
+        # The Gemini API only accepts roles "user" and "model".
+        contents.append(
+            types.Content(
+                role="user",
+                parts=[types.Part.from_function_response(name=call.name, response=result)],
+            )
+        )
+        final = generate(contents)
+        return {"type": "reply", "reply": final.text or "Done."}
 
     return {"type": "reply", "reply": response.text}
 
@@ -79,7 +106,13 @@ def get_tickets():
 @app.post("/api/tickets")
 def post_ticket(req: TicketRequest):
     """Confirmed by the user: actually save the ticket."""
-    return create_ticket(req.title, req.description, req.priority)
+    return create_ticket(req.title, req.description, req.priority, req.category)
+
+
+@app.patch("/api/tickets/{ticket_id}")
+def patch_ticket(ticket_id: int):
+    """Mark a ticket as resolved (status change only, tickets are never deleted)."""
+    return resolve_ticket(ticket_id)
 
 
 @app.get("/")

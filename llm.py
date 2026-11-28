@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from tools import create_ticket
+from tools import create_ticket, check_service_status
 
 load_dotenv()
 
@@ -23,21 +23,24 @@ if not API_KEY:
     )
 
 client = genai.Client(api_key=API_KEY)
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.7-flash")
 
 SYSTEM_INSTRUCTION = (
     "You are a friendly IT support assistant. "
     "If the user is just chatting or greeting you, reply normally. "
-    "Only when the user reports an actual problem or error, call the "
-    "create_ticket tool to log it. After a ticket is created, tell the user "
-    "its id and reassure them it will be looked at."
+    "If the user ASKS whether a service (database, email, api) is up, down or "
+    "working, call the check_service_status tool and then answer them in plain "
+    "words. Do not create a ticket for a status question. "
+    "Only when the user reports an actual problem or error they are facing, "
+    "call the create_ticket tool to log it. After a ticket is created, tell the "
+    "user its id and reassure them it will be looked at."
 )
 
-# Tell Gemini about our tool, but do NOT let it run the function automatically,
-# so we stay in control of when the ticket is actually created.
+# Tell Gemini about our tools, but do NOT let it run the functions automatically,
+# so we stay in control of when anything is actually executed.
 config = types.GenerateContentConfig(
     system_instruction=SYSTEM_INSTRUCTION,
-    tools=[create_ticket],
+    tools=[create_ticket, check_service_status],
     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
 )
 
